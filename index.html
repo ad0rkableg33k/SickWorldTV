@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SickWorld TV Studio</title>
+<link rel="icon" href="assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Permanent+Marker&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #07030d;
+    --purple: #a21fff;
+    --purple-soft: #c77dff;
+    --red: #ff1f3d;
+    --panel: #12061f;
+    --text: #f3e9ff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font-family: system-ui, sans-serif; }
+  body { min-height: 100vh; display: flex; flex-direction: column; align-items: center; }
+
+  /* ---------- STAGE (overlay + meeting) ---------- */
+  .stage {
+    position: relative;
+    width: min(100vw, calc((100vh - 110px) * 1672 / 941));
+    aspect-ratio: 1672 / 941;
+    background: #000;
+    overflow: hidden;
+  }
+  /* Meeting sits behind the overlay, filling the 3 transparent windows (measured from the PNG) */
+  #meet {
+    position: absolute;
+    left: 3.349%; top: 32.518%;
+    width: 91.87%; height: 26.35%;
+    background: radial-gradient(circle at 50% 40%, #1d0836, #05010a);
+    z-index: 1;
+  }
+  #meet iframe { width: 100%; height: 100%; border: 0; }
+  .overlay { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; }
+  .placeholder {
+    position: absolute; inset: 0; display: grid; place-items: center; text-align: center;
+    color: var(--purple-soft); font-family: 'Permanent Marker', cursive;
+    font-size: clamp(12px, 2.2vw, 28px); letter-spacing: 1px; padding: 1em;
+  }
+  .live-badge {
+    position: absolute; z-index: 3; top: 2.4%; left: 2.4%;
+    background: var(--red); color: #fff; font-weight: 800; letter-spacing: 1px;
+    padding: .2em .6em; border-radius: 6px; font-size: clamp(10px, 1.4vw, 18px);
+    display: none; animation: pulse 1.2s infinite;
+  }
+  .live-badge.on { display: block; }
+  @keyframes pulse { 50% { opacity: .45; } }
+
+  /* ---------- JOIN CARD ---------- */
+  .join-card {
+    position: absolute; z-index: 4; inset: 0; display: grid; place-items: center;
+    background: rgba(5, 1, 10, .82);
+  }
+  .join-card.hidden { display: none; }
+  .join-inner {
+    width: min(420px, 90%); background: var(--panel); border: 2px solid var(--purple);
+    border-radius: 14px; padding: 18px; text-align: center;
+    box-shadow: 0 0 30px rgba(162, 31, 255, .5);
+  }
+  .join-inner img { width: 80%; max-width: 280px; }
+  .join-inner h2 { font-family: 'Permanent Marker', cursive; margin: 6px 0 12px; color: var(--purple-soft); font-weight: normal; }
+  .join-inner input {
+    width: 100%; padding: 12px; border-radius: 8px; border: 1px solid var(--purple);
+    background: #07030d; color: var(--text); font-size: 16px; margin-bottom: 10px;
+  }
+  .notice { color: #ffb3c0; font-size: 14px; min-height: 1.2em; margin-top: 8px; }
+
+  /* ---------- CONTROL BAR ---------- */
+  .controls {
+    display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; align-items: center;
+    padding: 14px 10px; width: 100%;
+  }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px; cursor: pointer;
+    padding: 12px 18px; border-radius: 12px; border: 2px solid var(--purple);
+    background: var(--panel); color: var(--text); font-size: 16px; font-weight: 700;
+    transition: transform .08s, box-shadow .15s, background .15s;
+  }
+  .btn:hover:not(:disabled) { box-shadow: 0 0 14px var(--purple); transform: translateY(-1px); }
+  .btn:disabled { opacity: .35; cursor: not-allowed; }
+  .btn.off { background: #3a0a14; border-color: var(--red); }          /* muted / camera off */
+  .btn.active { background: #3b0a6b; border-color: var(--purple-soft); } /* sharing */
+  .btn.rec.active { background: var(--red); border-color: #fff; animation: pulse 1.2s infinite; }
+  .btn.leave { border-color: var(--red); }
+  .btn.primary { background: var(--purple); border-color: var(--purple-soft); width: 100%; justify-content: center; }
+  .toast {
+    position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
+    background: var(--panel); border: 1px solid var(--purple); border-radius: 10px;
+    padding: 10px 16px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .25s;
+    z-index: 10; max-width: 90vw; text-align: center;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<div class="stage" id="stage">
+  <div id="meet"><div class="placeholder" id="placeholder">THE MADNESS HASN'T STARTED YET...<br>JOIN THE STUDIO TO GO LIVE</div></div>
+  <img class="overlay" src="assets/overlay.png" alt="SickWorld TV overlay">
+  <div class="live-badge" id="recBadge">&#9679; REC</div>
+
+  <div class="join-card" id="joinCard">
+    <div class="join-inner">
+      <img src="assets/logo-wide.png" alt="SickWorld TV">
+      <h2>Enter the studio</h2>
+      <input id="nameInput" type="text" maxlength="30" placeholder="Your name on screen" autocomplete="nickname">
+      <button class="btn primary" id="joinBtn">Join the show</button>
+      <div class="notice" id="joinNotice"></div>
+    </div>
+  </div>
+</div>
+
+<div class="controls" id="controls">
+  <button class="btn" id="micBtn" disabled>&#127908; Mic</button>
+  <button class="btn" id="camBtn" disabled>&#127909; Camera</button>
+  <button class="btn" id="shareBtn" disabled>&#128421; Share screen</button>
+  <button class="btn rec" id="recBtn" disabled>&#9210; Record</button>
+  <button class="btn" id="linkBtn">&#128279; Copy guest link</button>
+  <button class="btn leave" id="leaveBtn" disabled>&#9742; Leave</button>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ============ SETTINGS ============ */
+const CONFIG = {
+  appId: 'vpaas-magic-cookie-5108de2db1b14bb0afe82f5817e86827',
+  room: 'SickWorldTV-Studio',
+  // Step 4: paste your token service URL here (it returns { "jwt": "..." })
+  tokenUrl: ''
+};
+/* ================================== */
+
+const $ = (id) => document.getElementById(id);
+let api = null;
+let state = { mic: true, cam: true, share: false, rec: false };
+
+function toast(msg, ms = 3500) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), ms);
+}
+
+function paint() {
+  $('micBtn').classList.toggle('off', !state.mic);
+  $('micBtn').innerHTML = state.mic ? '&#127908; Mic: ON' : '&#128263; Mic: MUTED';
+  $('camBtn').classList.toggle('off', !state.cam);
+  $('camBtn').innerHTML = state.cam ? '&#127909; Camera: ON' : '&#128247; Camera: OFF';
+  $('shareBtn').classList.toggle('active', state.share);
+  $('shareBtn').innerHTML = state.share ? '&#128421; Stop sharing' : '&#128421; Share screen';
+  $('recBtn').classList.toggle('active', state.rec);
+  $('recBtn').innerHTML = state.rec ? '&#9209; Stop recording' : '&#9210; Record';
+  $('recBadge').classList.toggle('on', state.rec);
+}
+
+function setInMeeting(inMeeting) {
+  ['micBtn', 'camBtn', 'shareBtn', 'recBtn', 'leaveBtn'].forEach((id) => ($(id).disabled = !inMeeting));
+  $('joinCard').classList.toggle('hidden', inMeeting);
+  $('placeholder').style.display = inMeeting ? 'none' : 'grid';
+}
+
+async function getToken() {
+  const manual = new URLSearchParams(location.search).get('jwt'); // handy for testing a token by hand
+  if (manual) return manual;
+  if (!CONFIG.tokenUrl) return null;
+  const name = encodeURIComponent($('nameInput').value.trim());
+  const res = await fetch(`${CONFIG.tokenUrl}?name=${name}`);
+  if (!res.ok) throw new Error('Token service said no (' + res.status + ')');
+  return (await res.json()).jwt;
+}
+
+function loadJitsi() {
+  return new Promise((resolve, reject) => {
+    if (window.JitsiMeetExternalAPI) return resolve();
+    const s = document.createElement('script');
+    s.src = `https://8x8.vc/${CONFIG.appId}/external_api.js`;
+    s.onload = resolve;
+    s.onerror = () => reject(new Error('Could not load Jitsi. Check your connection.'));
+    document.head.appendChild(s);
+  });
+}
+
+async function join() {
+  const name = $('nameInput').value.trim();
+  if (!name) { $('joinNotice').textContent = 'Type your name first.'; return; }
+  localStorage.setItem('swtv-name', name);
+  $('joinNotice').textContent = '';
+  $('joinBtn').disabled = true;
+  try {
+    const jwt = await getToken();
+    if (!jwt) {
+      $('joinNotice').textContent = 'Studio connection is not set up yet (the token service comes in the next step).';
+      return;
+    }
+    await loadJitsi();
+    $('placeholder').style.display = 'none';
+    api = new JitsiMeetExternalAPI('8x8.vc', {
+      roomName: `${CONFIG.appId}/${CONFIG.room}`,
+      parentNode: $('meet'),
+      width: '100%', height: '100%',
+      jwt,
+      userInfo: { displayName: name },
+      configOverwrite: {
+        prejoinConfig: { enabled: false },
+        disableDeepLinking: true,
+        toolbarButtons: [],            // we use our own friendly buttons below
+        disableInviteFunctions: true,
+        hideConferenceSubject: true,
+        startWithAudioMuted: false,
+        startWithVideoMuted: false
+      },
+      interfaceConfigOverwrite: {
+        SHOW_JITSI_WATERMARK: false,
+        SHOW_BRAND_WATERMARK: false,
+        DEFAULT_BACKGROUND: '#05010a',
+        TILE_VIEW_MAX_COLUMNS: 3,
+        VIDEO_LAYOUT_FIT: 'both'
+      }
+    });
+
+    api.addListener('videoConferenceJoined', () => {
+      setInMeeting(true);
+      api.executeCommand('setTileView', true);
+      toast('You are live in the studio!');
+    });
+    api.addListener('audioMuteStatusChanged', (e) => { state.mic = !e.muted; paint(); });
+    api.addListener('videoMuteStatusChanged', (e) => { state.cam = !e.muted; paint(); });
+    api.addListener('screenSharingStatusChanged', (e) => { state.share = !!e.on; paint(); });
+    api.addListener('recordingStatusChanged', (e) => {
+      state.rec = !!e.on; paint();
+      if (e.error) toast('Recording problem: ' + e.error + '. Cloud recording may not be enabled on this account.', 6000);
+    });
+    api.addListener('recordingConsentDialogOpen', () => {});
+    api.addListener('videoConferenceLeft', leaveCleanup);
+    api.addListener('readyToClose', leaveCleanup);
+  } catch (err) {
+    $('joinNotice').textContent = err.message;
+  } finally {
+    $('joinBtn').disabled = false;
+  }
+}
+
+function leaveCleanup() {
+  if (api) { api.dispose(); api = null; }
+  state = { mic: true, cam: true, share: false, rec: false };
+  paint(); setInMeeting(false);
+  $('placeholder').style.display = 'grid';
+  $('meet').innerHTML = '<div class="placeholder" id="placeholder">THE SHOW IS OVER...<br>FOR NOW</div>';
+}
+
+/* ---------- Buttons ---------- */
+$('joinBtn').onclick = join;
+$('nameInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') join(); });
+$('micBtn').onclick = () => api && api.executeCommand('toggleAudio');
+$('camBtn').onclick = () => api && api.executeCommand('toggleVideo');
+$('shareBtn').onclick = () => api && api.executeCommand('toggleShareScreen');
+$('recBtn').onclick = () => {
+  if (!api) return;
+  if (state.rec) api.executeCommand('stopRecording', 'file');
+  else api.executeCommand('startRecording', { mode: 'file' });
+};
+$('leaveBtn').onclick = () => api && api.executeCommand('hangup');
+$('linkBtn').onclick = async () => {
+  const link = location.origin + location.pathname;
+  try { await navigator.clipboard.writeText(link); toast('Guest link copied! Send it to your guests.'); }
+  catch { toast(link, 8000); }
+};
+
+$('nameInput').value = localStorage.getItem('swtv-name') || '';
+paint();
+</script>
+</body>
+</html>
