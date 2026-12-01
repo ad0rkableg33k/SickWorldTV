@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SickWorld TV Studio (custom layout)</title>
+<link rel="icon" href="assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Permanent+Marker&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#07030d; --purple:#a21fff; --purple-soft:#c77dff; --red:#ff1f3d; --panel:#12061f; --text:#f3e9ff; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; background:var(--bg); color:var(--text); font-family:system-ui,sans-serif; }
+  body { min-height:100vh; display:flex; flex-direction:column; align-items:center; }
+
+  /* ---------- STAGE ---------- */
+  .stage { position:relative; width:min(100vw, calc((100vh - 110px) * 1672 / 941)); aspect-ratio:1672/941; background:#000; overflow:hidden; }
+  .overlay { position:absolute; inset:0; width:100%; height:100%; z-index:2; pointer-events:none; }
+  .slot { position:absolute; z-index:1; overflow:hidden; background:radial-gradient(circle at 50% 40%, #1d0836, #05010a); }
+  .slot video { width:100%; height:100%; object-fit:cover; display:none; }
+  .slot .empty { position:absolute; inset:0; display:grid; place-items:center; text-align:center; white-space:pre-line;
+    color:var(--purple-soft); font-family:'Permanent Marker',cursive; font-size:clamp(10px,1.7vw,22px); padding:.5em; }
+  .slot .micoff { position:absolute; right:6px; bottom:6px; display:none; background:rgba(255,31,61,.9); border-radius:999px; padding:2px 8px; font-size:12px; z-index:2; }
+
+  /* Overlay OFF = plain grid of windows */
+  .stage.plain { aspect-ratio:auto; min-height:60vh; display:flex; flex-wrap:wrap; gap:8px; padding:8px; align-content:center; justify-content:center; }
+  .stage.plain .overlay { display:none; }
+  .stage.plain .slot { position:relative !important; left:auto !important; top:auto !important; width:32% !important; height:auto !important; aspect-ratio:16/9; border-radius:10px; border:2px solid var(--purple); }
+
+  .join-card { position:absolute; z-index:5; inset:0; display:grid; place-items:center; background:rgba(5,1,10,.86); }
+  .join-card.hidden { display:none; }
+  .join-inner { width:min(440px,92%); background:var(--panel); border:2px solid var(--purple); border-radius:14px; padding:18px; text-align:center; box-shadow:0 0 30px rgba(162,31,255,.5); }
+  .join-inner img { width:70%; max-width:260px; }
+  .join-inner h2 { font-family:'Permanent Marker',cursive; margin:6px 0 12px; color:var(--purple-soft); font-weight:normal; }
+  .join-inner select, .join-inner input { width:100%; padding:12px; border-radius:8px; border:1px solid var(--purple); background:#07030d; color:var(--text); font-size:16px; margin-bottom:10px; }
+  .notice { color:#ffb3c0; font-size:14px; min-height:1.2em; margin-top:8px; white-space:pre-line; }
+
+  /* ---------- CONTROLS ---------- */
+  .status { font-size:13px; color:var(--purple-soft); padding:6px 10px 0; min-height:1.6em; text-align:center; }
+  .controls { display:flex; flex-wrap:wrap; gap:10px; justify-content:center; align-items:center; padding:10px; width:100%; }
+  .btn { display:inline-flex; align-items:center; gap:8px; cursor:pointer; padding:11px 16px; border-radius:12px; border:2px solid var(--purple); background:var(--panel); color:var(--text); font-size:15px; font-weight:700; transition:transform .08s, box-shadow .15s; }
+  .btn:hover:not(:disabled) { box-shadow:0 0 14px var(--purple); transform:translateY(-1px); }
+  .btn:disabled { opacity:.35; cursor:not-allowed; }
+  .btn.off { background:#3a0a14; border-color:var(--red); }
+  .btn.active { background:#3b0a6b; border-color:var(--purple-soft); }
+  .btn.leave { border-color:var(--red); }
+  .btn.primary { background:var(--purple); border-color:var(--purple-soft); width:100%; justify-content:center; }
+  .badge { background:var(--red); border-radius:999px; padding:0 7px; font-size:12px; display:none; }
+  select.scene { background:var(--panel); color:var(--text); border:2px solid var(--purple); border-radius:12px; padding:10px; font-size:15px; display:none; }
+
+  .toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:var(--panel); border:1px solid var(--purple); border-radius:10px; padding:10px 16px; font-size:14px; opacity:0; pointer-events:none; transition:opacity .25s; z-index:30; max-width:90vw; text-align:center; }
+  .toast.show { opacity:1; }
+
+  /* ---------- CHAT + SETTINGS ---------- */
+  .drawer { position:fixed; top:0; right:0; height:100%; width:min(340px,92vw); background:var(--panel); border-left:2px solid var(--purple); z-index:20; display:none; flex-direction:column; }
+  .drawer.open { display:flex; }
+  .drawer h3 { margin:0; padding:14px; font-family:'Permanent Marker',cursive; font-weight:normal; color:var(--purple-soft); border-bottom:1px solid #3b0a6b; display:flex; justify-content:space-between; }
+  .drawer h3 button { background:none; border:0; color:var(--text); font-size:20px; cursor:pointer; }
+  #chatLog { flex:1; overflow:auto; padding:12px; font-size:14px; }
+  #chatLog .msg { margin-bottom:10px; word-wrap:break-word; }
+  #chatLog .who { color:var(--purple-soft); font-weight:700; font-size:12px; }
+  .chatform { display:flex; gap:6px; padding:10px; border-top:1px solid #3b0a6b; }
+  .chatform input { flex:1; padding:10px; border-radius:8px; border:1px solid var(--purple); background:#07030d; color:var(--text); font-size:15px; }
+  .settings-body { padding:14px; display:flex; flex-direction:column; gap:12px; }
+  .settings-body label { font-size:13px; color:var(--purple-soft); display:block; margin-bottom:4px; }
+  .settings-body select { width:100%; padding:10px; border-radius:8px; border:1px solid var(--purple); background:#07030d; color:var(--text); font-size:15px; }
+</style>
+</head>
+<body>
+
+<div class="stage" id="stage">
+  <img class="overlay" id="overlayImg" src="assets/overlay.png" alt="SickWorld TV overlay">
+  <div class="join-card" id="joinCard">
+    <div class="join-inner">
+      <img src="assets/logo-wide.png" alt="SickWorld TV">
+      <h2>Enter the studio</h2>
+      <select id="roleSel"></select>
+      <input id="nameInput" type="text" maxlength="30" placeholder="Your name (for guests)" style="display:none">
+      <button class="btn primary" id="joinBtn">Join the show</button>
+      <div class="notice" id="joinNotice"></div>
+    </div>
+  </div>
+</div>
+
+<div class="status" id="status"></div>
+<div class="controls">
+  <button class="btn" id="micBtn" disabled>&#127908; Mic</button>
+  <button class="btn" id="camBtn" disabled>&#127909; Camera</button>
+  <button class="btn" id="shareBtn" disabled>&#128421; Share screen</button>
+  <button class="btn" id="settingsBtn" disabled>&#9881; Mic/Cam settings</button>
+  <button class="btn" id="chatBtn" disabled>&#128172; Chat <span class="badge" id="chatBadge">0</span></button>
+  <select class="scene" id="sceneSel" title="Scene (host only)"></select>
+  <button class="btn" id="overlayBtn">&#127917; Overlay: ON</button>
+  <button class="btn" id="linkBtn">&#128279; Copy guest link</button>
+  <button class="btn leave" id="leaveBtn" disabled>&#9742; Leave</button>
+</div>
+
+<div class="drawer" id="chatDrawer">
+  <h3>Chat <button id="chatClose">&times;</button></h3>
+  <div id="chatLog"></div>
+  <form class="chatform" id="chatForm"><input id="chatInput" maxlength="500" placeholder="Say something..." autocomplete="off"><button class="btn" type="submit">Send</button></form>
+</div>
+
+<div class="drawer" id="settingsDrawer">
+  <h3>Mic / Camera <button id="settingsClose">&times;</button></h3>
+  <div class="settings-body">
+    <div><label for="micSel">Microphone</label><select id="micSel"></select></div>
+    <div><label for="camSel">Camera</label><select id="camSel"></select></div>
+    <div><label for="spkSel">Speakers / headphones</label><select id="spkSel"></select></div>
+    <div id="spkNote" style="font-size:12px;color:#b9a5d6"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ================= SETTINGS ================= */
+const CONFIG = {
+  appId: 'vpaas-magic-cookie-5108de2db1b14bb0afe82f5817e86827',
+  room: 'SickWorldTV-Studio',
+  tokenUrl: 'https://sickworld-token.sickworldtv.workers.dev/'
+};
+const ROLES = [
+  { id: 'kay',    name: 'Kay Vicious' },
+  { id: 'lul',    name: 'Lul CA$PER' },
+  { id: 'dragon', name: 'Dragon Lady' },
+  { id: 'guest',  name: 'Guest' }
+];
+/* Each scene = an overlay PNG with transparent windows. The windows are found automatically
+   and filled in reading order (top to bottom, left to right) with the roles listed in "slots". */
+const SCENES = {
+  main:  { label: 'Main show (3 hosts)', overlay: 'assets/overlay.png',       slots: ['kay', 'lul', 'dragon'],
+           fallback: [[56,306,508,553],[594,306,1054,553],[1142,306,1591,553]] },
+  guest: { label: 'With a guest',        overlay: 'assets/overlay-guest.png', slots: ['kay', 'lul', 'dragon', 'guest'] }
+};
+/* ============================================ */
+
+const $ = (id) => document.getElementById(id);
+const toast = (m, ms = 4000) => { const t = $('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), ms); };
+
+let connection = null, room = null;
+let camTrack = null, micTrack = null, screenTrack = null;  // local tracks
+let myRole = 'guest', myName = '', isHost = false, sceneId = 'main';
+const remote = {};          // participantId -> { audio, video, audioEl }
+const sceneCache = {};      // sceneId -> { rects:[{l,t,w,h}], overlay }
+let slotEls = [];
+let unread = 0;
+let sharing = false;
+
+/* ---------- host key (same trick as the other page) ---------- */
+const hostKey = (() => {
+  const p = new URLSearchParams(location.search);
+  const k = p.get('key');
+  if (k) { sessionStorage.setItem('swtv-key', k); history.replaceState(null, '', location.pathname); }
+  return sessionStorage.getItem('swtv-key') || '';
+})();
+
+/* ---------- find the transparent windows in an overlay PNG ---------- */
+async function detectSlots(src, fallback) {
+  const img = new Image();
+  img.src = src;
+  await img.decode();
+  const W = img.naturalWidth, H = img.naturalHeight, S = 4;
+  let boxes = [];
+  try {
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0);
+    const d = ctx.getImageData(0, 0, W, H).data;
+    const gw = Math.floor(W / S), gh = Math.floor(H / S);
+    const grid = new Uint8Array(gw * gh);
+    for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) grid[y * gw + x] = d[((y * S) * W + (x * S)) * 4 + 3] < 20 ? 1 : 0;
+    const seen = new Uint8Array(gw * gh);
+    for (let i = 0; i < grid.length; i++) {
+      if (!grid[i] || seen[i]) continue;
+      let minx = gw, miny = gh, maxx = 0, maxy = 0, count = 0;
+      const stack = [i]; seen[i] = 1;
+      while (stack.length) {
+        const p = stack.pop(), x = p % gw, y = (p - x) / gw;
+        count++; if (x < minx) minx = x; if (x > maxx) maxx = x; if (y < miny) miny = y; if (y > maxy) maxy = y;
+        if (x > 0 && grid[p - 1] && !seen[p - 1]) { seen[p - 1] = 1; stack.push(p - 1); }
+        if (x < gw - 1 && grid[p + 1] && !seen[p + 1]) { seen[p + 1] = 1; stack.push(p + 1); }
+        if (y > 0 && grid[p - gw] && !seen[p - gw]) { seen[p - gw] = 1; stack.push(p - gw); }
+        if (y < gh - 1 && grid[p + gw] && !seen[p + gw]) { seen[p + gw] = 1; stack.push(p + gw); }
+      }
+      if (count > 1200) boxes.push([minx * S, miny * S, (maxx + 1) * S, (maxy + 1) * S]);
+    }
+  } catch (e) { console.warn('Could not scan overlay, using fallback', e); }
+  if (!boxes.length && fallback) boxes = fallback;
+  if (!boxes.length) throw new Error('No transparent windows found in ' + src);
+  boxes.sort((a, b) => (Math.round(a[1] / (H / 6)) - Math.round(b[1] / (H / 6))) || (a[0] - b[0]));
+  const pad = 3;   // tuck video slightly under the frame so edges are hidden
+  return boxes.map(([x1, y1, x2, y2]) => ({
+    l: (x1 - pad) / W * 100, t: (y1 - pad) / H * 100,
+    w: (x2 - x1 + pad * 2) / W * 100, h: (y2 - y1 + pad * 2) / H * 100
+  }));
+}
+
+/* ---------- scenes ---------- */
+function buildSlots(rects) {
+  slotEls.forEach((s) => { detachSlot(s); s.remove(); });
+  slotEls = rects.map((r) => {
+    const s = document.createElement('div');
+    s.className = 'slot';
+    s.style.cssText = `left:${r.l}%;top:${r.t}%;width:${r.w}%;height:${r.h}%`;
+    s.innerHTML = '<video autoplay playsinline muted></video><div class="empty"></div><div class="micoff">&#128263; muted</div>';
+    $('stage').insertBefore(s, $('overlayImg'));
+    return s;
+  });
+}
+
+async function setScene(id, announce) {
+  const sc = SCENES[id];
+  if (!sc) return;
+  try {
+    if (!sceneCache[id]) sceneCache[id] = { rects: await detectSlots(sc.overlay, sc.fallback) };
+  } catch (e) {
+    toast('Could not load that scene (' + sc.overlay + '). Is the overlay file uploaded?', 6000);
+    $('sceneSel').value = sceneId;
+    return;
+  }
+  sceneId = id;
+  $('overlayImg').src = sc.overlay;
+  buildSlots(sceneCache[id].rects);
+  $('sceneSel').value = id;
+  if (announce && room && isHost) room.setLocalParticipantProperty('swtvScene', id);
+  render();
+}
+
+/* ---------- who is who ---------- */
+function roleOfParticipant(p) {
+  const prop = p.getProperty && p.getProperty('swtvRole');
+  if (prop) return prop;
+  const n = (p.getDisplayName() || '').toLowerCase();
+  const hit = ROLES.find((r) => r.id !== 'guest' && n.includes(r.name.toLowerCase()));
+  return hit ? hit.id : 'guest';
+}
+function everyone() {
+  const list = [{ id: 'local', role: myRole, name: myName, audio: micTrack, video: sharing ? screenTrack : camTrack, local: true }];
+  if (room) room.getParticipants().forEach((p) => {
+    const r = remote[p.getId()] || {};
+    list.push({ id: p.getId(), role: roleOfParticipant(p), name: p.getDisplayName() || 'Guest', audio: r.audio, video: r.video });
+  });
+  return list;
+}
+function detachSlot(slot) {
+  if (slot._track) { try { slot._track.detach(slot.querySelector('video')); } catch (e) {} slot._track = null; }
+}
+function render() {
+  const sc = SCENES[sceneId], list = everyone();
+  slotEls.forEach((slot, i) => {
+    const roleId = sc.slots[i], role = ROLES.find((r) => r.id === roleId);
+    const who = list.find((p) => p.role === roleId);
+    const vEl = slot.querySelector('video'), empty = slot.querySelector('.empty'), mic = slot.querySelector('.micoff');
+    if (!who) { detachSlot(slot); vEl.style.display = 'none'; empty.style.display = 'grid'; empty.textContent = (role ? role.name : '') + '\nwaiting...'; mic.style.display = 'none'; return; }
+    const v = who.video;
+    if (v && !v.isMuted()) {
+      if (slot._track !== v) { detachSlot(slot); v.attach(vEl); slot._track = v; }
+      vEl.style.display = 'block'; empty.style.display = 'none';
+    } else {
+      detachSlot(slot); vEl.style.display = 'none'; empty.style.display = 'grid'; empty.textContent = who.name + '\n(camera off)';
+    }
+    mic.style.display = (who.audio && who.audio.isMuted()) ? 'block' : 'none';
+  });
+  const offScreen = list.filter((p) => !sc.slots.includes(p.role)).map((p) => p.name);
+  const dupes = sc.slots.filter((r) => list.filter((p) => p.role === r).length > 1).map((r) => ROLES.find((x) => x.id === r).name);
+  let msg = list.length + ' in the studio';
+  if (offScreen.length) msg += '  |  not in a window in this scene: ' + offScreen.join(', ');
+  if (dupes.length) msg += '  |  two people picked: ' + dupes.join(', ');
+  $('status').textContent = room ? msg : '';
+}
+
+/* ---------- load lib-jitsi-meet ---------- */
+function loadScript(src) {
+  return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('load failed: ' + src)); document.head.appendChild(s); });
+}
+async function loadLJM() {
+  if (window.JitsiMeetJS) return;
+  await loadScript('https://code.jquery.com/jquery-3.5.1.min.js').catch(() => {});
+  const urls = [`https://8x8.vc/${CONFIG.appId}/libs/lib-jitsi-meet.min.js`, 'https://8x8.vc/libs/lib-jitsi-meet.min.js'];
+  let last;
+  for (const u of urls) { try { await loadScript(u); if (window.JitsiMeetJS) return; } catch (e) { last = e; } }
+  throw new Error('Could not load the Jitsi library. ' + (last ? last.message : ''));
+}
+
+async function getToken(name) {
+  const res = await fetch(`${CONFIG.tokenUrl}?name=${encodeURIComponent(name)}&key=${encodeURIComponent(hostKey)}`);
+  if (!res.ok) throw new Error('Token service said no (' + res.status + ')');
+  const data = await res.json();
+  isHost = !!data.host;
+  return data.jwt;
+}
+
+/* ---------- join ---------- */
+async function join() {
+  const roleId = $('roleSel').value;
+  const typed = $('nameInput').value.trim();
+  if (roleId === 'guest' && !typed) { $('joinNotice').textContent = 'Guests: type your name first.'; return; }
+  myRole = roleId;
+  myName = roleId === 'guest' ? typed : ROLES.find((r) => r.id === roleId).name;
+  localStorage.setItem('swtv-role', roleId); localStorage.setItem('swtv-name', typed);
+  $('joinNotice').textContent = ''; $('joinBtn').disabled = true;
+  try {
+    const jwt = await getToken(myName);
+    await loadLJM();
+    JitsiMeetJS.setLogLevel(JitsiMeetJS.logLevels.ERROR);
+    JitsiMeetJS.init({});
+
+    // camera + mic (fall back to mic only if the camera is blocked)
+    let tracks = [];
+    try { tracks = await JitsiMeetJS.createLocalTracks({ devices: ['audio', 'video'] }); }
+    catch (e) { toast('Camera not available, joining with mic only.'); tracks = await JitsiMeetJS.createLocalTracks({ devices: ['audio'] }); }
+    tracks.forEach((t) => { if (t.getType() === 'audio') micTrack = t; else camTrack = t; });
+
+    const appId = CONFIG.appId, roomName = CONFIG.room.toLowerCase();
+    const options = {
+      hosts: { domain: '8x8.vc', muc: `conference.${appId}.8x8.vc`, focus: 'focus.8x8.vc' },
+      serviceUrl: `wss://8x8.vc/${appId}/xmpp-websocket?room=${roomName}`,
+      websocketKeepAliveUrl: `https://8x8.vc/${appId}/_unlock?room=${roomName}`
+    };
+    connection = new JitsiMeetJS.JitsiConnection(null, jwt, options);
+    const E = JitsiMeetJS.events.connection;
+    connection.addEventListener(E.CONNECTION_ESTABLISHED, () => onConnected(roomName));
+    connection.addEventListener(E.CONNECTION_FAILED, (err) => { $('joinNotice').textContent = 'Connection failed: ' + err; $('joinBtn').disabled = false; });
+    connection.addEventListener(E.CONNECTION_DISCONNECTED, () => toast('Disconnected from the studio.'));
+    connection.connect();
+  } catch (err) {
+    console.error(err);
+    $('joinNotice').textContent = err.message || String(err);
+    $('joinBtn').disabled = false;
+  }
+}
+
+function onConnected(roomName) {
+  room = connection.initJitsiConference(roomName, { openBridgeChannel: true });
+  const C = JitsiMeetJS.events.conference;
+
+  room.on(C.TRACK_ADDED, (t) => {
+    if (t.isLocal()) return;
+    const id = t.getParticipantId(); remote[id] = remote[id] || {};
+    if (t.getType() === 'audio') {
+      const a = document.createElement('audio'); a.autoplay = true; document.body.appendChild(a);
+      if (a.setSinkId && $('spkSel').value) a.setSinkId($('spkSel').value).catch(() => {});
+      t.attach(a); remote[id].audio = t; remote[id].audioEl = a;
+    } else remote[id].video = t;
+    render();
+  });
+  room.on(C.TRACK_REMOVED, (t) => {
+    if (t.isLocal()) return;
+    const r = remote[t.getParticipantId()]; if (!r) return;
+    if (t.getType() === 'audio') { try { t.detach(r.audioEl); } catch (e) {} if (r.audioEl) r.audioEl.remove(); r.audio = null; r.audioEl = null; }
+    else r.video = null;
+    render();
+  });
+  room.on(C.TRACK_MUTE_CHANGED, render);
+  room.on(C.USER_JOINED, (id, p) => { render(); if (p) toast((p.getDisplayName() || 'Someone') + ' joined'); });
+  room.on(C.USER_LEFT, (id) => { delete remote[id]; render(); });
+  room.on(C.DISPLAY_NAME_CHANGED, render);
+  room.on(C.PARTICIPANT_PROPERTY_CHANGED, (p, key, oldV, newV) => {
+    if (key === 'swtvScene' && p.getProperty('swtvHost') === '1' && newV !== sceneId) setScene(newV, false);
+    else render();
+  });
+  room.on(C.MESSAGE_RECEIVED, (id, text) => {
+    const p = room.getParticipantById(id);
+    addChat(p ? (p.getDisplayName() || 'Guest') : 'Someone', text);
+    if (!$('chatDrawer').classList.contains('open')) { unread++; $('chatBadge').textContent = unread; $('chatBadge').style.display = 'inline-block'; }
+  });
+  room.on(C.CONFERENCE_JOINED, () => {
+    room.setDisplayName(myName);
+    room.setLocalParticipantProperty('swtvRole', myRole);
+    if (isHost) room.setLocalParticipantProperty('swtvHost', '1');
+    // pick up the scene the host is already using
+    const hostP = room.getParticipants().find((p) => p.getProperty('swtvHost') === '1' && p.getProperty('swtvScene'));
+    if (hostP) setScene(hostP.getProperty('swtvScene'), false);
+    ['micBtn', 'camBtn', 'shareBtn', 'settingsBtn', 'chatBtn', 'leaveBtn'].forEach((id) => ($(id).disabled = false));
+    if (!camTrack) $('camBtn').disabled = true;
+    $('joinCard').classList.add('hidden');
+    $('sceneSel').style.display = isHost ? 'inline-block' : 'none';
+    paint(); render();
+    toast(isHost ? 'You are live as HOST!' : 'You are live in the studio!');
+  });
+  room.on(C.CONFERENCE_FAILED, (e) => toast('Could not join: ' + e, 7000));
+
+  [micTrack, camTrack].filter(Boolean).forEach((t) => room.addTrack(t));
+  room.join();
+}
+
+/* ---------- buttons ---------- */
+function paint() {
+  const micOn = micTrack && !micTrack.isMuted(), camOn = camTrack && !camTrack.isMuted();
+  $('micBtn').classList.toggle('off', !micOn);
+  $('micBtn').innerHTML = micOn ? '&#127908; Mic: ON' : '&#128263; Mic: MUTED';
+  $('camBtn').classList.toggle('off', !camOn);
+  $('camBtn').innerHTML = camOn ? '&#127909; Camera: ON' : '&#128247; Camera: OFF';
+  $('shareBtn').classList.toggle('active', sharing);
+  $('shareBtn').innerHTML = sharing ? '&#128421; Stop sharing' : '&#128421; Share screen';
+}
+$('micBtn').onclick = async () => { if (!micTrack) return; await (micTrack.isMuted() ? micTrack.unmute() : micTrack.mute()); paint(); render(); };
+$('camBtn').onclick = async () => { if (!camTrack) return; await (camTrack.isMuted() ? camTrack.unmute() : camTrack.mute()); paint(); render(); };
+
+$('shareBtn').onclick = async () => {
+  try {
+    if (!sharing) {
+      const tr = await JitsiMeetJS.createLocalTracks({ devices: ['desktop'] });
+      screenTrack = tr.find((t) => t.getType() === 'video');
+      if (!screenTrack) return;
+      await room.replaceTrack(camTrack, screenTrack);
+      sharing = true;
+      screenTrack.addEventListener(JitsiMeetJS.events.track.LOCAL_TRACK_STOPPED, stopShare);
+    } else await stopShare();
+  } catch (e) { toast('Screen share cancelled or blocked.'); }
+  paint(); render();
+};
+async function stopShare() {
+  if (!sharing) return;
+  sharing = false;
+  try { await room.replaceTrack(screenTrack, camTrack); } catch (e) {}
+  try { screenTrack.dispose(); } catch (e) {}
+  screenTrack = null; paint(); render();
+}
+
+$('leaveBtn').onclick = async () => {
+  try { if (sharing) await stopShare(); await room.leave(); await connection.disconnect(); } catch (e) {}
+  [micTrack, camTrack].forEach((t) => { try { t && t.dispose(); } catch (e) {} });
+  location.reload();
+};
+
+$('overlayBtn').onclick = () => {
+  const plain = $('stage').classList.toggle('plain');
+  $('overlayBtn').innerHTML = plain ? '&#127917; Overlay: OFF' : '&#127917; Overlay: ON';
+  $('overlayBtn').classList.toggle('off', plain);
+};
+document.addEventListener('keydown', (e) => { if (e.key.toLowerCase() === 'o' && !/input|textarea|select/i.test(e.target.tagName) && !e.ctrlKey && !e.metaKey) $('overlayBtn').click(); });
+$('linkBtn').onclick = async () => {
+  const link = location.origin + location.pathname;
+  try { await navigator.clipboard.writeText(link); toast('Guest link copied!'); } catch (e) { toast(link, 8000); }
+};
+$('sceneSel').onchange = (e) => setScene(e.target.value, true);
+
+/* ---------- chat ---------- */
+function addChat(who, text) {
+  const d = document.createElement('div'); d.className = 'msg';
+  const w = document.createElement('div'); w.className = 'who'; w.textContent = who;
+  const t = document.createElement('div'); t.textContent = text;
+  d.append(w, t); $('chatLog').appendChild(d); $('chatLog').scrollTop = $('chatLog').scrollHeight;
+}
+$('chatBtn').onclick = () => { $('settingsDrawer').classList.remove('open'); $('chatDrawer').classList.toggle('open'); unread = 0; $('chatBadge').style.display = 'none'; $('chatInput').focus(); };
+$('chatClose').onclick = () => $('chatDrawer').classList.remove('open');
+$('chatForm').onsubmit = (e) => { e.preventDefault(); const v = $('chatInput').value.trim(); if (!v || !room) return; room.sendTextMessage(v); addChat(myName + ' (you)', v); $('chatInput').value = ''; };
+
+/* ---------- mic / camera / speaker settings ---------- */
+function fillSelect(sel, devices, current) {
+  sel.innerHTML = '';
+  devices.forEach((d, i) => { const o = document.createElement('option'); o.value = d.deviceId; o.textContent = d.label || (d.kind + ' ' + (i + 1)); sel.appendChild(o); });
+  if (current) sel.value = current;
+}
+$('settingsBtn').onclick = () => {
+  $('chatDrawer').classList.remove('open'); $('settingsDrawer').classList.toggle('open');
+  JitsiMeetJS.mediaDevices.enumerateDevices((devs) => {
+    fillSelect($('micSel'), devs.filter((d) => d.kind === 'audioinput'), micTrack && micTrack.getDeviceId());
+    fillSelect($('camSel'), devs.filter((d) => d.kind === 'videoinput'), camTrack && camTrack.getDeviceId());
+    const outs = devs.filter((d) => d.kind === 'audiooutput');
+    fillSelect($('spkSel'), outs);
+    $('spkSel').disabled = !outs.length;
+    $('spkNote').textContent = outs.length ? '' : 'Your browser does not allow choosing speakers here (Chrome and Edge do).';
+  });
+};
+$('settingsClose').onclick = () => $('settingsDrawer').classList.remove('open');
+$('micSel').onchange = async (e) => {
+  try {
+    const wasMuted = micTrack.isMuted();
+    const [nt] = await JitsiMeetJS.createLocalTracks({ devices: ['audio'], micDeviceId: e.target.value });
+    await room.replaceTrack(micTrack, nt); micTrack.dispose(); micTrack = nt;
+    if (wasMuted) await nt.mute();
+    paint(); render(); toast('Microphone switched.');
+  } catch (err) { toast('Could not switch microphone.'); }
+};
+$('camSel').onchange = async (e) => {
+  try {
+    if (sharing) { toast('Stop sharing first, then switch camera.'); return; }
+    const wasMuted = camTrack.isMuted();
+    const [nt] = await JitsiMeetJS.createLocalTracks({ devices: ['video'], cameraDeviceId: e.target.value });
+    await room.replaceTrack(camTrack, nt); camTrack.dispose(); camTrack = nt;
+    if (wasMuted) await nt.mute();
+    paint(); render(); toast('Camera switched.');
+  } catch (err) { toast('Could not switch camera.'); }
+};
+$('spkSel').onchange = (e) => {
+  try { JitsiMeetJS.mediaDevices.setAudioOutputDevice(e.target.value); } catch (err) {}
+  document.querySelectorAll('audio').forEach((a) => { if (a.setSinkId) a.setSinkId(e.target.value).catch(() => {}); });
+  toast('Speakers switched.');
+};
+
+/* ---------- startup ---------- */
+ROLES.forEach((r) => { const o = document.createElement('option'); o.value = r.id; o.textContent = r.id === 'guest' ? 'Guest' : "I'm " + r.name; $('roleSel').appendChild(o); });
+Object.entries(SCENES).forEach(([id, s]) => { const o = document.createElement('option'); o.value = id; o.textContent = s.label; $('sceneSel').appendChild(o); });
+$('roleSel').onchange = () => { $('nameInput').style.display = $('roleSel').value === 'guest' ? 'block' : 'none'; };
+$('roleSel').value = localStorage.getItem('swtv-role') || 'kay';
+$('nameInput').value = localStorage.getItem('swtv-name') || '';
+$('roleSel').onchange();
+$('joinBtn').onclick = join;
+setScene('main', false);
+paint();
+</script>
+</body>
+</html>
