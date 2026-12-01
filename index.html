@@ -133,14 +133,24 @@
 const CONFIG = {
   appId: 'vpaas-magic-cookie-5108de2db1b14bb0afe82f5817e86827',
   room: 'SickWorldTV-Studio',
-  // Step 4: paste your token service URL here (it returns { "jwt": "..." })
-  tokenUrl: ''
+  // Token service (Cloudflare Worker) that signs a pass for each person who joins
+  tokenUrl: 'https://sickworld-token.sickworldtv.workers.dev/'
 };
 /* ================================== */
 
 const $ = (id) => document.getElementById(id);
 let api = null;
 let state = { mic: true, cam: true, share: false, rec: false };
+let isHost = false;
+
+// Host link: open the page once as  .../SickWorldTV/?key=YOURPASSWORD
+// The key is remembered for this browser tab and removed from the address bar.
+const hostKey = (() => {
+  const p = new URLSearchParams(location.search);
+  const k = p.get('key');
+  if (k) { sessionStorage.setItem('swtv-key', k); history.replaceState(null, '', location.pathname); }
+  return sessionStorage.getItem('swtv-key') || '';
+})();
 
 function toast(msg, ms = 3500) {
   const t = $('toast'); t.textContent = msg; t.classList.add('show');
@@ -170,9 +180,11 @@ async function getToken() {
   if (manual) return manual;
   if (!CONFIG.tokenUrl) return null;
   const name = encodeURIComponent($('nameInput').value.trim());
-  const res = await fetch(`${CONFIG.tokenUrl}?name=${name}`);
+  const res = await fetch(`${CONFIG.tokenUrl}?name=${name}&key=${encodeURIComponent(hostKey)}`);
   if (!res.ok) throw new Error('Token service said no (' + res.status + ')');
-  return (await res.json()).jwt;
+  const data = await res.json();
+  isHost = !!data.host;
+  return data.jwt;
 }
 
 function loadJitsi() {
@@ -226,8 +238,9 @@ async function join() {
 
     api.addListener('videoConferenceJoined', () => {
       setInMeeting(true);
+      $('recBtn').style.display = isHost ? '' : 'none';   // only the host sees Record
       api.executeCommand('setTileView', true);
-      toast('You are live in the studio!');
+      toast(isHost ? 'You are live in the studio as HOST!' : 'You are live in the studio!');
     });
     api.addListener('audioMuteStatusChanged', (e) => { state.mic = !e.muted; paint(); });
     api.addListener('videoMuteStatusChanged', (e) => { state.cam = !e.muted; paint(); });
@@ -249,6 +262,7 @@ async function join() {
 function leaveCleanup() {
   if (api) { api.dispose(); api = null; }
   state = { mic: true, cam: true, share: false, rec: false };
+  isHost = false; $('recBtn').style.display = '';
   paint(); setInMeeting(false);
   $('placeholder').style.display = 'grid';
   $('meet').innerHTML = '<div class="placeholder" id="placeholder">THE SHOW IS OVER...<br>FOR NOW</div>';
