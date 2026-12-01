@@ -19,6 +19,7 @@
   .overlay { position:absolute; inset:0; width:100%; height:100%; z-index:2; pointer-events:none; }
   .slot { position:absolute; z-index:1; overflow:hidden; background:radial-gradient(circle at 50% 40%, #1d0836, #05010a); }
   .slot video { width:100%; height:100%; object-fit:cover; display:none; }
+  .slot video.mirror { transform:scaleX(-1); }
   .slot .empty { position:absolute; inset:0; display:grid; place-items:center; text-align:center; white-space:pre-line;
     color:var(--purple-soft); font-family:'Permanent Marker',cursive; font-size:clamp(10px,1.7vw,22px); padding:.5em; }
   .slot .micoff { position:absolute; right:6px; bottom:6px; display:none; background:rgba(255,31,61,.9); border-radius:999px; padding:2px 8px; font-size:12px; z-index:2; }
@@ -91,6 +92,7 @@
   <button class="btn" id="settingsBtn" disabled>&#9881; Mic/Cam settings</button>
   <button class="btn" id="chatBtn" disabled>&#128172; Chat <span class="badge" id="chatBadge">0</span></button>
   <select class="scene" id="sceneSel" title="Scene (host only)"></select>
+  <button class="btn" id="mirrorBtn">&#129694; Mirror me: ON</button>
   <button class="btn" id="overlayBtn">&#127917; Overlay: ON</button>
   <button class="btn" id="linkBtn">&#128279; Copy guest link</button>
   <button class="btn leave" id="leaveBtn" disabled>&#9742; Leave</button>
@@ -147,6 +149,7 @@ const sceneCache = {};      // sceneId -> { rects:[{l,t,w,h}], overlay }
 let slotEls = [];
 let unread = 0;
 let sharing = false;
+let mirrorSelf = localStorage.getItem('swtv-mirror') !== '0';   // mirror MY camera on MY screen (default on)
 
 /* ---------- host key (same trick as the other page) ---------- */
 const hostKey = (() => {
@@ -258,6 +261,7 @@ function render() {
     if (v && !v.isMuted()) {
       if (slot._track !== v) { detachSlot(slot); v.attach(vEl); slot._track = v; }
       vEl.style.display = 'block'; empty.style.display = 'none';
+      vEl.classList.toggle('mirror', !!(mirrorSelf && who.local && !sharing));
     } else {
       detachSlot(slot); vEl.style.display = 'none'; empty.style.display = 'grid'; empty.textContent = who.name + '\n(camera off)';
     }
@@ -426,6 +430,12 @@ $('leaveBtn').onclick = async () => {
   location.reload();
 };
 
+function paintMirror() {
+  $('mirrorBtn').innerHTML = mirrorSelf ? '&#129694; Mirror me: ON' : '&#129694; Mirror me: OFF';
+  $('mirrorBtn').classList.toggle('active', mirrorSelf);
+}
+$('mirrorBtn').onclick = () => { mirrorSelf = !mirrorSelf; localStorage.setItem('swtv-mirror', mirrorSelf ? '1' : '0'); paintMirror(); render(); };
+
 $('overlayBtn').onclick = () => {
   const plain = $('stage').classList.toggle('plain');
   $('overlayBtn').innerHTML = plain ? '&#127917; Overlay: OFF' : '&#127917; Overlay: ON';
@@ -501,6 +511,7 @@ $('nameInput').value = localStorage.getItem('swtv-name') || '';
 $('roleSel').onchange();
 $('joinBtn').onclick = join;
 setScene('main', false);
+paintMirror();
 paint();
 </script>
 </body>
