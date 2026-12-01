@@ -39,6 +39,10 @@
   }
   #meet iframe { width: 100%; height: 100%; border: 0; }
   .overlay { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; }
+  /* Overlay OFF: meeting fills the whole stage so Jitsi's own popups/dialogs are fully visible */
+  .stage.no-overlay #meet { left: 0; top: 0; width: 100%; height: 100%; }
+  .stage.no-overlay .overlay { display: none; }
+  .stage #meet { transition: all .25s ease; }
   .placeholder {
     position: absolute; inset: 0; display: grid; place-items: center; text-align: center;
     color: var(--purple-soft); font-family: 'Permanent Marker', cursive;
@@ -122,6 +126,7 @@
   <button class="btn" id="camBtn" disabled>&#127909; Camera</button>
   <button class="btn" id="shareBtn" disabled>&#128421; Share screen</button>
   <button class="btn rec" id="recBtn" disabled>&#9210; Record</button>
+  <button class="btn" id="overlayBtn">&#127917; Overlay: ON</button>
   <button class="btn" id="linkBtn">&#128279; Copy guest link</button>
   <button class="btn leave" id="leaveBtn" disabled>&#9742; Leave</button>
 </div>
@@ -285,6 +290,21 @@ $('linkBtn').onclick = async () => {
   try { await navigator.clipboard.writeText(link); toast('Guest link copied! Send it to your guests.'); }
   catch { toast(link, 8000); }
 };
+
+/* Overlay toggle: only changes YOUR view, guests keep theirs. Shortcut: press O */
+function setOverlay(on) {
+  $('stage').classList.toggle('no-overlay', !on);
+  $('overlayBtn').innerHTML = on ? '&#127917; Overlay: ON' : '&#127917; Overlay: OFF';
+  $('overlayBtn').classList.toggle('off', !on);
+  localStorage.setItem('swtv-overlay', on ? '1' : '0');
+}
+$('overlayBtn').onclick = () => setOverlay($('stage').classList.contains('no-overlay'));
+document.addEventListener('keydown', (e) => {
+  if (e.key.toLowerCase() === 'o' && !/input|textarea/i.test(e.target.tagName) && !e.ctrlKey && !e.metaKey) {
+    setOverlay($('stage').classList.contains('no-overlay'));
+  }
+});
+setOverlay(localStorage.getItem('swtv-overlay') !== '0');
 
 $('nameInput').value = localStorage.getItem('swtv-name') || '';
 paint();
